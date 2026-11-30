@@ -1992,16 +1992,8 @@ impl App {
 
     /// Copy path / terminal / file manager entries of the sidebar's context menus.
     fn path_menu(&mut self, ui: &mut egui::Ui, path: &Path) {
-        let items = [
-            ("Copy Absolute Path", TreeAction::CopyPath(path.to_path_buf())),
-            ("Open in Terminal", TreeAction::Terminal(path.to_path_buf())),
-            (REVEAL_LABEL, TreeAction::Reveal(path.to_path_buf())),
-        ];
-        for (label, action) in items {
-            if ui.button(label).clicked() {
-                self.tree_action = Some(action);
-                ui.close_menu();
-            }
+        if let Some(a) = path_menu_items(ui, path) {
+            self.tree_action = Some(a);
         }
     }
 
@@ -3499,15 +3491,23 @@ impl eframe::App for App {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     ui.label(RichText::new("OPEN FILES").small().weak());
                     let mut activate = None;
+                    let mut menu_action = None;
                     for (i, t) in self.tabs.iter().enumerate() {
                         let name = if t.doc.is_dirty() { format!("● {}", t.doc.name()) } else { t.doc.name() };
                         let mut text = RichText::new(name);
                         if let Some(st) = t.doc.path.as_deref().and_then(|p| self.git.file(p)) {
                             text = text.color(st.color());
                         }
-                        if ui.selectable_label(i == self.active, text).clicked() {
+                        let r = ui.selectable_label(i == self.active, text);
+                        if r.clicked() {
                             activate = Some(i);
                         }
+                        if let Some(p) = &t.doc.path {
+                            r.context_menu(|ui| menu_action = path_menu_items(ui, p).or(menu_action.take()));
+                        }
+                    }
+                    if menu_action.is_some() {
+                        self.tree_action = menu_action;
                     }
                     if let Some(i) = activate {
                         self.active = i;
@@ -3616,6 +3616,7 @@ impl eframe::App for App {
                     ui.spacing_mut().item_spacing.x = 1.0;
                     let mut activate = None;
                     let mut close = None;
+                    let mut menu_action = None;
                     for (i, t) in self.tabs.iter().enumerate() {
                         let sel = i == self.active;
                         let fill = if sel { c.bg } else { lerp(c.panel, c.bg, 0.4) };
@@ -3631,7 +3632,8 @@ impl eframe::App for App {
                                     close = Some(i);
                                 }
                                 if let Some(p) = &t.doc.path {
-                                    r.on_hover_text(p.to_string_lossy());
+                                    r.on_hover_text(p.to_string_lossy())
+                                        .context_menu(|ui| menu_action = path_menu_items(ui, p).or(menu_action.take()));
                                 }
                                 ui.add_space(8.0);
                                 // drawn, not a glyph, so it sits exactly on the name's middle
@@ -3663,6 +3665,9 @@ impl eframe::App for App {
                     }
                     if let Some(i) = close {
                         self.close_tab(i);
+                    }
+                    if let Some(a) = menu_action {
+                        self.run_tree_action(ctx, a);
                     }
                 });
             });
@@ -3885,6 +3890,22 @@ fn setup_fonts(ctx: &egui::Context) {
         fonts.families.get_mut(&FontFamily::Proportional).unwrap().insert(0, "ui".into());
     }
     ctx.set_fonts(fonts);
+}
+
+/// Copy Absolute Path / Open in Terminal / Open in Explorer menu items; the chosen action.
+fn path_menu_items(ui: &mut egui::Ui, path: &Path) -> Option<TreeAction> {
+    let items = [
+        ("Copy Absolute Path", TreeAction::CopyPath(path.to_path_buf())),
+        ("Open in Terminal", TreeAction::Terminal(path.to_path_buf())),
+        (REVEAL_LABEL, TreeAction::Reveal(path.to_path_buf())),
+    ];
+    for (label, action) in items {
+        if ui.button(label).clicked() {
+            ui.close_menu();
+            return Some(action);
+        }
+    }
+    None
 }
 
 /// Turns primary clicks made with Control (and not Cmd) into secondary clicks; `held`
