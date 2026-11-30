@@ -268,6 +268,8 @@ pub struct App {
     line_clip: Option<String>,
     /// Paste shortcut tracking for clipboards with only an image or files (see handle_input).
     paste_seen: bool,
+    /// A Control+click turned into a right-click (macOS) whose release is still to come.
+    ctrl_click: bool,
     v_press_seen: bool,
     pending: Option<Pending>,
     allow_quit: bool,
@@ -362,6 +364,7 @@ impl App {
             clip_history: vec![],
             line_clip: None,
             paste_seen: false,
+            ctrl_click: false,
             v_press_seen: false,
             pending: None,
             allow_quit: false,
@@ -3313,6 +3316,13 @@ impl eframe::App for App {
         self.history.shutdown(); // finish writing recorded versions
     }
 
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // On macOS, Control+click is a right-click (winit reports it as a left click).
+        if cfg!(target_os = "macos") {
+            ctrl_click_as_secondary(raw, &mut self.ctrl_click);
+        }
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if ctx.input(|i| i.viewport().close_requested()) {
             // Hot exit: unsaved buffers are backed up and restored next time, so quitting
@@ -3855,6 +3865,24 @@ fn setup_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
+/// Turns primary clicks made with Control (and not Cmd) into secondary clicks; `held`
+/// remembers a converted press so its release is converted too, even if Control is let go.
+fn ctrl_click_as_secondary(raw: &mut egui::RawInput, held: &mut bool) {
+    for ev in &mut raw.events {
+        if let Event::PointerButton { button, pressed, modifiers, .. } = ev {
+            if *button != egui::PointerButton::Primary {
+                continue;
+            }
+            let convert = if *pressed { modifiers.ctrl && !modifiers.mac_cmd } else { *held };
+            if convert {
+                *button = egui::PointerButton::Secondary;
+                modifiers.ctrl = false;
+                *held = *pressed;
+            }
+        }
+    }
+}
+
 /// A path as people write it (without Windows' `\\?\` prefix).
 fn plain_path(p: &Path) -> String {
     let s = p.to_string_lossy().into_owned();
@@ -4050,5 +4078,26 @@ mod path_tests {
         assert_eq!(plain_path(Path::new(r"\\?\C:\a b\c.txt")), r"C:\a b\c.txt");
         assert_eq!(plain_path(Path::new(r"\\?\UNC\server\share\x")), r"\\server\share\x");
         assert_eq!(plain_path(Path::new("/home/u/x.rs")), "/home/u/x.rs");
+    }
+
+    #[test]
+    fn control_click_becomes_right_click() {
+        let ctrl = egui::Modifiers { ctrl: true, ..Default::default() };
+        let cmd = egui::Modifiers { mac_cmd: true, command: true, ..Default::default() };
+        let click = |pressed, modifiers| Event::PointerButton { pos: egui::Pos2::ZERO, button: egui::PointerButton::Primary, pressed, modifiers };
+        let button = |raw: &egui::RawInput, i: usize| match raw.events[i] {
+            Event::PointerButton { button, .. } => button,
+            _ => unreachable!(),
+        };
+        let mut held = false;
+        // Control+click, with Control released before the mouse button
+        let mut raw = egui::RawInput { events: vec![click(true, ctrl), click(false, egui::Modifiers::NONE)], ..Default::default() };
+        ctrl_click_as_secondary(&mut raw, &mut held);
+        assert_eq!((button(&raw, 0), button(&raw, 1)), (egui::PointerButton::Secondary, egui::PointerButton::Secondary));
+        assert!(!held);
+        // Cmd+click stays a (multi-select) left click
+        let mut raw = egui::RawInput { events: vec![click(true, cmd), click(false, cmd)], ..Default::default() };
+        ctrl_click_as_secondary(&mut raw, &mut held);
+        assert_eq!((button(&raw, 0), button(&raw, 1)), (egui::PointerButton::Primary, egui::PointerButton::Primary));
     }
 }
