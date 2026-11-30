@@ -270,6 +270,8 @@ pub struct App {
     paste_seen: bool,
     /// A Control+click turned into a right-click (macOS) whose release is still to come.
     ctrl_click: bool,
+    /// The restored window geometry was checked (see `fix_window`).
+    window_checked: bool,
     v_press_seen: bool,
     pending: Option<Pending>,
     allow_quit: bool,
@@ -365,6 +367,7 @@ impl App {
             line_clip: None,
             paste_seen: false,
             ctrl_click: false,
+            window_checked: false,
             v_press_seen: false,
             pending: None,
             allow_quit: false,
@@ -1969,6 +1972,24 @@ impl App {
         }
     }
 
+    /// A window closed while minimized is saved at (-32000, -32000) with no size, and
+    /// eframe restores it like that: an invisible sliver. Put it back to a usable size.
+    fn fix_window(&mut self, ctx: &egui::Context) {
+        if self.window_checked {
+            return;
+        }
+        let (inner, outer, monitor) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().outer_rect, i.viewport().monitor_size));
+        let Some(inner) = inner else { return }; // not known yet: check next frame
+        self.window_checked = true;
+        let off_screen = outer.is_some_and(|r| r.min.x < -10_000.0 || r.min.y < -10_000.0);
+        if inner.width() < 480.0 || inner.height() < 320.0 || off_screen {
+            let size = vec2(1280.0, 820.0);
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+            let pos = monitor.map_or(egui::pos2(40.0, 40.0), |m| ((m - size) / 2.0).max(egui::Vec2::ZERO).to_pos2());
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos));
+        }
+    }
+
     /// Copy path / terminal / file manager entries of the sidebar's context menus.
     fn path_menu(&mut self, ui: &mut egui::Ui, path: &Path) {
         let items = [
@@ -3324,6 +3345,7 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.fix_window(ctx);
         if ctx.input(|i| i.viewport().close_requested()) {
             // Hot exit: unsaved buffers are backed up and restored next time, so quitting
             // doesn't ask. Only if the backup fails do we fall back to the save prompt.

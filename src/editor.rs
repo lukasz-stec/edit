@@ -850,7 +850,8 @@ pub fn show(ui: &mut Ui, doc: &mut Document, view: &mut View, cx: &Ctx) -> Respo
 
 fn thumb(sb: Rect, scroll_y: f32, max_scroll: f32, vis_h: f32) -> (f32, f32) {
     let content = max_scroll + vis_h;
-    let th = (sb.height() * vis_h / content.max(1.0)).clamp(24.0, sb.height());
+    // max/min, not clamp: a window too small for a 24 px thumb must not panic
+    let th = (sb.height() * vis_h / content.max(1.0)).max(24.0).min(sb.height().max(0.0));
     let frac = if max_scroll > 0.0 { scroll_y / max_scroll } else { 0.0 };
     (sb.top() + frac * (sb.height() - th), th)
 }
