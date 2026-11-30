@@ -30,7 +30,8 @@ Pass files or a folder on the command line: `edit path/to/project path/to/file.r
 
 - **Fast**: native GPU-rendered UI, rope-based buffers, incremental syntax highlighting
   of 100+ languages; large files stay responsive.
-- **Sublime basics**: tabs, a sidebar with one or more folders (File › Add Folder),
+- **Sublime basics**: tabs, a sidebar with one or more folders (File › Add Folder; right-click
+  a file or folder to copy its absolute path, open a terminal there, or show it in Explorer / Finder),
   Go to Anything (fuzzy file finder),
   command palette, find/replace with regex, Find in Files across all folders, minimap.
 - **IntelliJ editing**: CamelHumps word movement (`Ctrl+←/→` stops inside `camelCase`

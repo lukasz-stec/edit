@@ -183,6 +183,11 @@ enum TreeAction {
     CompareWithActive(PathBuf),
     History(PathBuf),
     FolderHistory(PathBuf),
+    CopyPath(PathBuf),
+    /// Show a file selected in its folder, or open a folder, in the system file manager.
+    Reveal(PathBuf),
+    /// A terminal in the folder (a file's folder).
+    Terminal(PathBuf),
 }
 
 enum Pending {
@@ -1942,6 +1947,37 @@ impl App {
                 }
             }
             TreeAction::FolderHistory(dir) => self.open_history(ctx, dir, true),
+            TreeAction::CopyPath(p) => {
+                let text = plain_path(&p);
+                ctx.output_mut(|o| o.copied_text = text.clone());
+                self.set_status(ctx, format!("Copied {text}"));
+            }
+            TreeAction::Reveal(p) => {
+                if let Err(e) = reveal(&p) {
+                    self.set_status(ctx, format!("Cannot open {}: {e}", FILE_MANAGER));
+                }
+            }
+            TreeAction::Terminal(p) => {
+                let dir = if p.is_dir() { p } else { p.parent().map(Path::to_path_buf).unwrap_or(p) };
+                if let Err(e) = open_terminal(&dir) {
+                    self.set_status(ctx, format!("Cannot open a terminal: {e}"));
+                }
+            }
+        }
+    }
+
+    /// Copy path / terminal / file manager entries of the sidebar's context menus.
+    fn path_menu(&mut self, ui: &mut egui::Ui, path: &Path) {
+        let items = [
+            ("Copy Absolute Path", TreeAction::CopyPath(path.to_path_buf())),
+            ("Open in Terminal", TreeAction::Terminal(path.to_path_buf())),
+            (REVEAL_LABEL, TreeAction::Reveal(path.to_path_buf())),
+        ];
+        for (label, action) in items {
+            if ui.button(label).clicked() {
+                self.tree_action = Some(action);
+                ui.close_menu();
+            }
         }
     }
 
@@ -3144,6 +3180,8 @@ impl App {
                     .default_open(false)
                     .show(ui, |ui| self.tree_ui(ui, &path, active));
                 r.header_response.context_menu(|ui| {
+                    self.path_menu(ui, &path);
+                    ui.separator();
                     if ui.button("Local History…").on_hover_text("Changes to all files in this folder").clicked() {
                         self.tree_action = Some(TreeAction::FolderHistory(path.clone()));
                         ui.close_menu();
@@ -3188,6 +3226,8 @@ impl App {
                     if !self.tree_sel.contains(&path) {
                         self.tree_sel = vec![path.clone()];
                     }
+                    self.path_menu(ui, &path);
+                    ui.separator();
                     let pair = self.tree_pair();
                     let label = match &pair {
                         Some((a, b)) => format!("Compare Selected Files ({} ↔ {})", file_name(a), file_name(b)),
@@ -3348,7 +3388,7 @@ impl eframe::App for App {
                         if ui.button("Open Config Folder (themes/syntaxes)").clicked() {
                             let _ = std::fs::create_dir_all(dir.join("themes"));
                             let _ = std::fs::create_dir_all(dir.join("syntaxes"));
-                            let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+                            let _ = reveal(&dir);
                             ui.close_menu();
                         }
                     }
@@ -3493,6 +3533,8 @@ impl eframe::App for App {
                                 .show_header(ui, |ui| {
                                     let r = ui.label(RichText::new(name.to_uppercase()).small().strong()).on_hover_text(root.display().to_string());
                                     r.context_menu(|ui| {
+                                        self.path_menu(ui, &root);
+                                        ui.separator();
                                         if ui.button("Local History…").on_hover_text("Changes to all files in this folder").clicked() {
                                             self.tree_action = Some(TreeAction::FolderHistory(root.clone()));
                                             ui.close_menu();
@@ -3813,6 +3855,96 @@ fn setup_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
+/// A path as people write it (without Windows' `\\?\` prefix).
+fn plain_path(p: &Path) -> String {
+    let s = p.to_string_lossy().into_owned();
+    match s.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => s.strip_prefix(r"\\?\").map(String::from).unwrap_or(s),
+    }
+}
+
+#[cfg(windows)]
+const FILE_MANAGER: &str = "Explorer";
+#[cfg(target_os = "macos")]
+const FILE_MANAGER: &str = "Finder";
+#[cfg(not(any(windows, target_os = "macos")))]
+const FILE_MANAGER: &str = "the file manager";
+
+#[cfg(windows)]
+const REVEAL_LABEL: &str = "Open in Explorer";
+#[cfg(target_os = "macos")]
+const REVEAL_LABEL: &str = "Reveal in Finder";
+#[cfg(not(any(windows, target_os = "macos")))]
+const REVEAL_LABEL: &str = "Open in File Manager";
+
+/// Show a file selected in its folder, or open a folder, in the system file manager.
+fn reveal(p: &Path) -> std::io::Result<()> {
+    use std::process::Command;
+    let path = plain_path(p);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut cmd = Command::new("explorer");
+        if p.is_dir() {
+            cmd.arg(&path);
+        } else {
+            // explorer parses its own command line: the quotes must follow the comma
+            cmd.raw_arg(format!("/select,\"{path}\""));
+        }
+        cmd.spawn().map(|_| ())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = Command::new("open");
+        if !p.is_dir() {
+            cmd.arg("-R");
+        }
+        cmd.arg(&path).spawn().map(|_| ())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let dir = if p.is_dir() { p } else { p.parent().unwrap_or(p) };
+        let _ = path;
+        Command::new("xdg-open").arg(dir).spawn().map(|_| ())
+    }
+}
+
+/// A terminal window in `dir`: Windows Terminal (else PowerShell), Terminal.app, or the
+/// first terminal emulator found on Linux (`$TERMINAL` first).
+fn open_terminal(dir: &Path) -> std::io::Result<()> {
+    use std::process::Command;
+    let dir = PathBuf::from(plain_path(dir));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x10;
+        if Command::new("wt").args(["-d", "."]).current_dir(&dir).spawn().is_ok() {
+            return Ok(());
+        }
+        Command::new("powershell").arg("-NoExit").current_dir(&dir).creation_flags(CREATE_NEW_CONSOLE).spawn().map(|_| ())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open").args(["-a", "Terminal"]).arg(&dir).spawn().map(|_| ())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let mut err = std::io::Error::new(std::io::ErrorKind::NotFound, "no terminal emulator found");
+        let env = std::env::var("TERMINAL").ok();
+        let names = env.iter().map(String::as_str).chain(
+            ["x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal", "alacritty", "kitty", "foot", "xterm"],
+        );
+        for name in names {
+            match Command::new(name).current_dir(&dir).spawn() {
+                Ok(_) => return Ok(()),
+                Err(e) => err = e,
+            }
+        }
+        Err(err)
+    }
+}
+
 /// Contents of `path` at Git HEAD (`git show HEAD:./name`, run from the file's folder).
 fn read_text(p: &Path) -> Result<String, String> {
     std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|e| e.to_string())
@@ -3907,4 +4039,16 @@ fn c_warn() -> Color32 {
 
 fn file_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn plain_paths() {
+        assert_eq!(plain_path(Path::new(r"\\?\C:\a b\c.txt")), r"C:\a b\c.txt");
+        assert_eq!(plain_path(Path::new(r"\\?\UNC\server\share\x")), r"\\server\share\x");
+        assert_eq!(plain_path(Path::new("/home/u/x.rs")), "/home/u/x.rs");
+    }
 }
