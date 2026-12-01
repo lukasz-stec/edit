@@ -3488,6 +3488,19 @@ impl eframe::App for App {
         // ---------------- sidebar
         if self.sidebar {
             egui::SidePanel::left("sidebar").resizable(true).default_width(230.0).frame(Frame::none().fill(c.panel).inner_margin(Margin::same(6.0))).show(ctx, |ui| {
+                // file names: larger, and close to the editor's text color (egui's gray is faint)
+                let style = ui.style_mut();
+                for (ts, font) in style.text_styles.iter_mut() {
+                    if matches!(ts, egui::TextStyle::Body | egui::TextStyle::Button) {
+                        font.size = 14.0;
+                    }
+                }
+                let name_col = lerp(c.panel, c.fg, 0.9);
+                style.visuals.widgets.inactive.fg_stroke.color = name_col;
+                style.visuals.widgets.noninteractive.fg_stroke.color = name_col;
+                style.visuals.widgets.hovered.fg_stroke.color = c.fg;
+                style.visuals.widgets.active.fg_stroke.color = c.fg;
+                style.visuals.selection.stroke.color = c.fg;
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     ui.label(RichText::new("OPEN FILES").small().weak());
                     let mut activate = None;
