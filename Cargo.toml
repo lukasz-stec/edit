@@ -22,6 +22,10 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # spell checking (Hunspell dictionaries; en_US bundled in assets/dict)
 spellbook = "0.4"
 
+# files opened from Finder (the same objc2 winit uses)
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.5.2", features = ["relax-sign-encoding"] }
+
 [profile.release]
 opt-level = 3
 lto = "thin"

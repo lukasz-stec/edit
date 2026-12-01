@@ -11,6 +11,8 @@ mod highlight;
 mod history;
 mod icon;
 mod keymap;
+#[cfg(target_os = "macos")]
+mod macos;
 mod markdown;
 mod search;
 mod selection;
@@ -24,6 +26,8 @@ use std::path::PathBuf;
 
 fn main() -> eframe::Result<()> {
     history::init_local_offset(); // before any other thread starts
+    #[cfg(target_os = "macos")]
+    macos::install(); // files opened from Finder
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

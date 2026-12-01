@@ -967,6 +967,7 @@ dependencies = [
  "image",
  "miniz_oxide 0.8.9",
  "notify",
+ "objc2 0.5.3",
  "png 0.17.16",
  "regex",
  "rfd",

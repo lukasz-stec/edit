@@ -1278,6 +1278,14 @@ impl App {
         }
         // Drag & drop
         let mut dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+        #[cfg(target_os = "macos")]
+        {
+            // opened from Finder: always opened, never linked into a Markdown file
+            crate::macos::set_context(ctx);
+            for p in crate::macos::take_opened() {
+                self.open_path(&p);
+            }
+        }
         if self.tabs[self.active].doc.markdown && self.tabs[self.active].diff.is_none() {
             // images dropped on a Markdown file are linked, not opened
             let (images, rest) = dropped.into_iter().partition(|p| p.is_file() && crate::markdown::is_image(&p.to_string_lossy()));
