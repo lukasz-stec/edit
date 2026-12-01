@@ -279,14 +279,14 @@ pub fn show(ui: &mut egui::Ui, right: &mut Document, view: &mut View, st: &mut D
     // ---- keep both panes aligned on corresponding lines
     // (clamped to the follower's own range, or the editor would clamp it back every frame)
     let (before_l, before_r) = (st.left_view.scroll, view.scroll);
-    let max_y = |d: &Document| (d.rope.len_lines().saturating_sub(1)) as f32 * lh;
+    let max_y = |d: &Document, v: &View| crate::editor::max_scroll_y(d.rope.len_lines(), lh, v.text_rect.height());
     if left_drives {
         let y = diff::map_line(&st.hunks, st.left_view.scroll.y / lh, true) * lh;
-        view.scroll.y = y.clamp(0.0, max_y(right));
+        view.scroll.y = y.clamp(0.0, max_y(right, view));
         view.scroll.x = st.left_view.scroll.x;
     } else {
         let y = diff::map_line(&st.hunks, view.scroll.y / lh, false) * lh;
-        st.left_view.scroll.y = y.clamp(0.0, max_y(&st.left));
+        st.left_view.scroll.y = y.clamp(0.0, max_y(&st.left, &st.left_view));
         st.left_view.scroll.x = view.scroll.x;
     }
     if (st.left_view.scroll - before_l).length() > 0.5 || (view.scroll - before_r).length() > 0.5 {

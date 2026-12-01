@@ -162,7 +162,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, view: &mut View, cx: &Ctx) -> Respo
     view.line_height = lh;
     let vis_h = text_rect.height();
     view.page_lines = ((vis_h / lh) as usize).saturating_sub(1).max(1);
-    let max_scroll_y = (nlines.saturating_sub(1)) as f32 * lh;
+    let max_scroll_y = max_scroll_y(nlines, lh, vis_h);
 
     if let Some(l) = doc.dirty_line.take() {
         view.cache.invalidate(l);
@@ -848,7 +848,13 @@ pub fn show(ui: &mut Ui, doc: &mut Document, view: &mut View, cx: &Ctx) -> Respo
     resp
 }
 
-fn thumb(sb: Rect, scroll_y: f32, max_scroll: f32, vis_h: f32) -> (f32, f32) {
+/// How far a view can scroll down: until the last line is at the bottom (as in Sublime
+/// with scroll_past_end off), with a few pixels of air below it.
+pub fn max_scroll_y(nlines: usize, lh: f32, vis_h: f32) -> f32 {
+    (nlines as f32 * lh + 4.0 - vis_h).max(0.0)
+}
+
+fn thumb(sb: Rect,scroll_y: f32, max_scroll: f32, vis_h: f32) -> (f32, f32) {
     let content = max_scroll + vis_h;
     // max/min, not clamp: a window too small for a 24 px thumb must not panic
     let th = (sb.height() * vis_h / content.max(1.0)).max(24.0).min(sb.height().max(0.0));
