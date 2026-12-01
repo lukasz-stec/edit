@@ -587,7 +587,11 @@ impl App {
         v.extreme_bg_color = c.bg;
         v.selection.bg_fill = c.selection;
         v.widgets.noninteractive.fg_stroke.color = lerp(c.panel, c.fg, 0.75);
-        ctx.set_visuals(v);
+        // follow the editor theme, not the system's light/dark mode (egui's default):
+        // otherwise a light macOS shows egui's light widgets in a dark theme
+        let theme = if c.dark { egui::Theme::Dark } else { egui::Theme::Light };
+        ctx.set_theme(theme);
+        ctx.set_visuals_of(theme, v);
     }
 
     fn cur(&mut self) -> &mut Tab {
