@@ -57,6 +57,8 @@ enum PAction {
     Label(String),
     DiffTab(usize),
     SpellReplace(String),
+    /// Replace every occurrence of the misspelled word in the file.
+    SpellReplaceAll(String),
     SpellAdd(String),
     SpellRemove(String),
 }
@@ -286,8 +288,9 @@ pub struct App {
     markdown: bool,
     speller: crate::spell::Speller,
     spell_on: bool,
-    /// The word Alt+Enter offers fixes for: (doc id, version, start, end, word).
-    spell_target: Option<(u64, u64, usize, usize, String)>,
+    /// The word Alt+Enter offers fixes for: (doc id, version, start, end, word,
+    /// every place in the file where it is flagged as misspelled).
+    spell_target: Option<(u64, u64, usize, usize, String, Vec<(usize, usize)>)>,
     /// Markdown preview pane beside Markdown files.
     md_preview: bool,
     preview: Preview,
@@ -1084,8 +1087,15 @@ impl App {
             // a misspelled word, or one from your dictionary (to take it out again)
             SpellingFix => match self.word_at_caret().filter(|w| !self.speller.check(&w.2) || self.speller.is_user_word(&w.2)) {
                 Some((s, e, w)) => {
+                    let all = if self.speller.check(&w) {
+                        vec![]
+                    } else {
+                        let typos = self.file_typos();
+                        let rope = &self.tabs[self.active].doc.rope;
+                        typos.into_iter().filter(|&(a, b)| rope.slice(a..b) == w.as_str()).collect()
+                    };
                     let d = &self.tabs[self.active].doc;
-                    self.spell_target = Some((d.id, d.version, s, e, w));
+                    self.spell_target = Some((d.id, d.version, s, e, w, all));
                     self.open_palette(PMode::Spelling, "");
                 }
                 None if !self.spell_on => self.set_status(ctx, "Spell checking is off (View → Toggle Spell Checking)"),
@@ -1355,6 +1365,25 @@ impl App {
             }
         }
         None
+    }
+
+    /// Every misspelled word in the current file, in order: (start, end).
+    fn file_typos(&mut self) -> Vec<(usize, usize)> {
+        // comments and strings are only known for highlighted lines: highlight the rest
+        let theme = self.syn.theme(&self.theme_name);
+        let t = &mut self.tabs[self.active];
+        let n = t.doc.rope.len_lines();
+        t.view.cache.ensure(&t.doc.rope, n, &self.syn, theme, std::time::Duration::from_millis(500));
+        let t = &self.tabs[self.active];
+        let rope = &t.doc.rope;
+        let mut out = vec![];
+        for (l, p) in t.view.cache.prose.iter().take(n).enumerate() {
+            if p.iter().any(|x| x.1) {
+                let ls = rope.line_to_char(l);
+                out.extend(self.speller.typos(&rope.line(l).to_string(), p).into_iter().map(|(a, b)| (ls + a, ls + b)));
+            }
+        }
+        out
     }
 
     /// Markdown links to files, relative to the current file: `![name](path)` for images.
@@ -1698,7 +1727,7 @@ impl App {
                 return vec![PItem { label, detail: self.label_scope(), hits: vec![], action: PAction::Label(text.to_string()) }];
             }
             PMode::Spelling => {
-                let Some((.., word)) = &self.spell_target else { return vec![] };
+                let Some((.., word, all)) = &self.spell_target else { return vec![] };
                 if self.speller.check(word) {
                     // accepted only because it's in your dictionary
                     push(format!("Remove “{word}” from dictionary"), String::new(), PAction::SpellRemove(word.clone()), query);
@@ -1708,8 +1737,14 @@ impl App {
                 if suggestions.is_empty() {
                     push("(no suggestions)".into(), String::new(), PAction::SpellReplace(word.clone()), query);
                 }
+                let many = all.len() > 1;
+                let detail = if many { format!("for “{word}” · Shift+Enter: all {}", all.len()) } else { format!("for “{word}”") };
+                if let (true, Some(top)) = (many, suggestions.first()) {
+                    let label = format!("Fix all {} in file: “{word}” → “{top}”", all.len());
+                    push(label, String::new(), PAction::SpellReplaceAll(top.clone()), query);
+                }
                 for s in suggestions {
-                    push(s.clone(), format!("for “{word}”"), PAction::SpellReplace(s), query);
+                    push(s.clone(), detail.clone(), PAction::SpellReplace(s), query);
                 }
                 push(format!("Add “{word}” to dictionary"), String::new(), PAction::SpellAdd(word.clone()), query);
             }
@@ -1755,14 +1790,16 @@ impl App {
 
     fn palette_ui(&mut self, ctx: &egui::Context) {
         let Some(mut p) = self.palette.take() else { return };
-        let (up, down, enter, esc) = ctx.input_mut(|i| {
+        let (up, down, enter, shift_enter, esc) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::ArrowUp),
                 i.consume_key(Modifiers::NONE, Key::ArrowDown),
                 i.consume_key(Modifiers::NONE, Key::Enter),
+                i.consume_key(Modifiers::SHIFT, Key::Enter),
                 i.consume_key(Modifiers::NONE, Key::Escape),
             )
         });
+        let enter = enter || shift_enter;
         if esc {
             self.focus_editor(ctx);
             return;
@@ -1855,6 +1892,11 @@ impl App {
             });
         if let Some(i) = chosen {
             let action = p.cache.as_ref().unwrap().1.get(i).map(|x| x.action.clone());
+            // Shift+Enter (or Shift+click) on a spelling suggestion fixes the word everywhere in the file
+            let action = match action {
+                Some(PAction::SpellReplace(s)) if shift_enter || ctx.input(|i| i.modifiers.shift) => Some(PAction::SpellReplaceAll(s)),
+                a => a,
+            };
             if let Some(a) = action {
                 self.focus_editor(ctx);
                 self.palette_action(ctx, a);
@@ -1896,11 +1938,29 @@ impl App {
                 }
             }
             PAction::SpellReplace(s) => {
-                if let Some((id, version, a, b, _)) = self.spell_target.take() {
+                if let Some((id, version, a, b, ..)) = self.spell_target.take() {
                     let d = &mut self.tabs[self.active].doc;
                     if d.id == id && d.version == version {
                         d.set_sels(vec![Sel::new(a, b)], 0);
                         d.replace_selections(&s);
+                    }
+                }
+            }
+            PAction::SpellReplaceAll(s) => {
+                if let Some((id, version, a, b, w, mut all)) = self.spell_target.take() {
+                    let d = &mut self.tabs[self.active].doc;
+                    if d.id == id && d.version == version {
+                        if !all.contains(&(a, b)) {
+                            all.push((a, b));
+                            all.sort();
+                        }
+                        let here = all.iter().position(|&r| r == (a, b)).unwrap_or(0);
+                        d.set_sels(all.iter().map(|&(a, b)| Sel::new(a, b)).collect(), here);
+                        d.replace_selections(&s); // one undo step
+                        let caret = d.sels[here];
+                        d.set_sels(vec![caret], 0);
+                        let n = all.len();
+                        self.set_status(ctx, format!("Replaced {n} × “{w}” with “{s}”"));
                     }
                 }
             }

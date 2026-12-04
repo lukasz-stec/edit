@@ -72,6 +72,9 @@ Pass files or a folder on the command line: `edit path/to/project path/to/file.r
   (plain text, Markdown) and in comments and strings of code; identifiers, URLs, paths and
   code spans are left alone. `Alt+Enter` on a word lists suggestions and "Add to dictionary"
   (kept in `dictionary.txt` in the settings folder), `F2` / `Shift+F2` jump between problems.
+  When the same misspelling appears more than once, "Fix all N in file" replaces every one
+  with the top suggestion, and `Shift+Enter` on any suggestion does the same with that one
+  (a single undo step).
   **Your dictionary**: Spelling: Edit Your Dictionary opens it to add or delete many words at
   once (saved changes apply right away); Spelling: Remove Word from Dictionary… or `Alt+Enter`
   on an added word takes it out again. Toggle spell checking in the View menu.
