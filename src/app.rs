@@ -1075,6 +1075,7 @@ impl App {
                 }
             }
             GotoHeading => self.open_palette(PMode::Headings, ""),
+            FormatFile => self.format_file(ctx),
             ToggleSpellCheck => {
                 self.spell_on = !self.spell_on;
                 let msg = if self.spell_on {
@@ -2040,6 +2041,51 @@ impl App {
                 if let Err(e) = open_terminal(&dir) {
                     self.set_status(ctx, format!("Cannot open a terminal: {e}"));
                 }
+            }
+        }
+    }
+
+    /// Code › Format File (Ctrl+Alt+L): pretty-prints JSON, the whole file or just the
+    /// selection (e.g. a JSON payload inside a log line). Formatting a file that isn't
+    /// named or highlighted as JSON is still tried; it is only reported if it fails.
+    fn format_file(&mut self, ctx: &egui::Context) {
+        let t = &self.tabs[self.active];
+        let doc = &t.doc;
+        let sel = doc.primary_sel();
+        let (start, end) = if sel.is_empty() || doc.sels.len() > 1 { (0, doc.rope.len_chars()) } else { (sel.start(), sel.end()) };
+        let whole = start == 0 && end == doc.rope.len_chars();
+        let src = doc.rope.slice(start..end).to_string();
+        let ext = doc.path.as_deref().and_then(|p| p.extension()).map(|e| e.to_string_lossy().to_lowercase());
+        let is_json = t.view.cache.syntax.contains("JSON") || matches!(ext.as_deref(), Some("json" | "jsonc" | "geojson" | "har" | "ipynb"));
+        // the selection's line indentation carries over to the lines it becomes
+        let first_line = doc.rope.line(doc.rope.char_to_line(start)).to_string();
+        let base: String = if whole { String::new() } else { first_line.chars().take_while(|c| *c == ' ' || *c == '\t').collect() };
+        let trailing_nl = src.ends_with('\n');
+        let what = if whole { "file" } else { "selection" };
+        match crate::format::json(src.trim_end(), &doc.indent_unit(), &base) {
+            Ok(mut out) => {
+                if trailing_nl {
+                    out.push('\n');
+                }
+                if out == src {
+                    return self.set_status(ctx, format!("The {what} is already formatted"));
+                }
+                // keep the caret on the same line number when the whole file changes
+                let caret = if whole {
+                    let line = doc.rope.char_to_line(sel.head).min(out.lines().count().saturating_sub(1));
+                    out.split_inclusive('\n').take(line).map(|l| l.chars().count()).sum()
+                } else {
+                    0
+                };
+                let doc = &mut self.tabs[self.active].doc;
+                doc.apply(EditKind::Other, vec![Edit { start, end, text: out, anchor: caret, head: caret }]);
+                self.tabs[self.active].view.scroll_to_caret = true;
+                self.set_status(ctx, format!("Formatted the {what} as JSON"));
+            }
+            Err(e) if is_json || !whole => self.set_status(ctx, format!("Not valid JSON, nothing changed: {e}")),
+            Err(_) => {
+                let kind = if t.view.cache.syntax.is_empty() { "this file" } else { t.view.cache.syntax.as_str() };
+                self.set_status(ctx, format!("Format File: no formatter for {kind} yet (JSON only)"));
             }
         }
     }
@@ -3457,7 +3503,7 @@ impl eframe::App for App {
                     }
                 });
                 ui.menu_button("Edit", |ui| {
-                    for cmd in [Cmd::Undo, Cmd::Redo, Cmd::PasteFromHistory, Cmd::Duplicate, Cmd::DeleteLine, Cmd::MoveLineUp, Cmd::MoveLineDown, Cmd::ToggleComment, Cmd::JoinLines, Cmd::SortLines, Cmd::ToggleCase, Cmd::Indent, Cmd::Outdent] {
+                    for cmd in [Cmd::Undo, Cmd::Redo, Cmd::PasteFromHistory, Cmd::Duplicate, Cmd::DeleteLine, Cmd::MoveLineUp, Cmd::MoveLineDown, Cmd::ToggleComment, Cmd::JoinLines, Cmd::SortLines, Cmd::FormatFile, Cmd::ToggleCase, Cmd::Indent, Cmd::Outdent] {
                         item(ui, cmd, self);
                     }
                 });

@@ -37,6 +37,10 @@ Pass files or a folder on the command line: `edit path/to/project path/to/file.r
 - **IntelliJ editing**: CamelHumps word movement (`Ctrl+←/→` stops inside `camelCase`
   and `snake_case` words), Extend/Shrink Selection, Start New Line, Join Lines,
   Move Line, Toggle Case, clipboard history.
+- **Format File** (`Ctrl+Alt+L`, Edit menu): pretty-prints JSON, the whole file or only the
+  selection (handy for a JSON payload in a log line). Keeps key order, numbers exactly as
+  written, and the comments and trailing commas of JSONC files; invalid JSON is left alone
+  and the problem line is shown in the status bar.
 - **Multiple carets and column selection**, following
   [IntelliJ's multicursor](https://www.jetbrains.com/help/idea/multicursor.html):
   Alt+drag rectangles, Column Selection Mode, add/remove occurrences, carets at line ends.
@@ -121,6 +125,7 @@ On macOS, `Cmd` works wherever `Ctrl` is listed.
 | `Ctrl+]` / `Ctrl+[` | Indent / outdent |
 | `Ctrl+Shift+U` | Toggle case |
 | `F9` | Sort lines |
+| `Ctrl+Alt+L` | Format file or selection (JSON) |
 | `Ctrl+Shift+V` | Paste from clipboard history |
 | `Alt+Enter` | Spelling suggestions for the word at the caret |
 | `F2` / `Shift+F2` | Next / previous spelling problem |

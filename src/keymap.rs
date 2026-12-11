@@ -74,6 +74,7 @@ pub enum Cmd {
     Outdent,
     JoinLines,
     SortLines,
+    FormatFile,
     ToggleCase,
     MdBold,
     MdItalic,
@@ -105,7 +106,7 @@ impl Cmd {
             NewFile | OpenFile | OpenFolder | AddFolder | Save | SaveAs | SaveAll | CloseTab | NextTab | PrevTab
                 | CommandPalette | GotoAnything | GotoLine | Find | FindInFiles | ReplaceInFiles | Replace | FindNext | FindPrev
                 | ToggleSidebar | ToggleMinimap | SelectTheme | SetSyntax | PasteFromHistory | ZoomIn
-                | ZoomOut | ZoomReset | ToggleCamelHumps | ToggleMarkdown | MarkdownPreview | GotoHeading | ToggleSpellCheck | SpellingFix | NextTypo | PrevTypo | EditDictionary | RemoveDictWord | ToggleIndentation | ToggleLineEndings | ToggleColumnMode | Quit
+                | ZoomOut | ZoomReset | ToggleCamelHumps | ToggleMarkdown | MarkdownPreview | GotoHeading | ToggleSpellCheck | FormatFile | SpellingFix | NextTypo | PrevTypo | EditDictionary | RemoveDictWord | ToggleIndentation | ToggleLineEndings | ToggleColumnMode | Quit
                 | DiffWithSaved | DiffWithHead | DiffWithClipboard | DiffWithFile | DiffWithTab | DiffTreeSelection | ShowDiff | ShowHistory | PutLabel | CloseDiff
                 | NextDiff | PrevDiff
         )
@@ -181,6 +182,7 @@ impl Cmd {
             Outdent => "Edit: Unindent",
             JoinLines => "Edit: Join Lines",
             SortLines => "Edit: Sort Lines",
+            FormatFile => "Code: Format File (JSON)",
             ToggleCase => "Edit: Toggle Case",
             MdBold => "Markdown: Bold",
             MdItalic => "Markdown: Italic",
@@ -210,7 +212,7 @@ impl Cmd {
             Undo, Redo, SelectAll, SelectLine, ExpandSelection, ShrinkSelection,
             SelectNextOccurrence, UnselectOccurrence, SelectAllOccurrences, SplitIntoLines,
             AddCaretAbove, AddCaretBelow, CaretsAtLineEnds, ToggleColumnMode, Duplicate, DeleteLine, MoveLineUp, MoveLineDown,
-            ToggleComment, Indent, Outdent, JoinLines, SortLines, ToggleCase, MdBold, MdItalic, ToggleMarkdown, MarkdownPreview, GotoHeading, ToggleSpellCheck, SpellingFix, NextTypo, PrevTypo, EditDictionary, RemoveDictWord, InsertLineBelow,
+            ToggleComment, Indent, Outdent, JoinLines, SortLines, FormatFile, ToggleCase, MdBold, MdItalic, ToggleMarkdown, MarkdownPreview, GotoHeading, ToggleSpellCheck, SpellingFix, NextTypo, PrevTypo, EditDictionary, RemoveDictWord, InsertLineBelow,
             InsertLineAbove, GotoBracket, NextTab, PrevTab, Quit,
             DiffWithSaved, DiffWithHead, DiffWithClipboard, DiffWithFile, DiffWithTab, DiffTreeSelection, ShowDiff, ShowHistory, PutLabel, CloseDiff,
             NextDiff, PrevDiff,
@@ -291,6 +293,7 @@ const BINDINGS: &[B] = &[
     B(Cmd::JoinLines, C, Key::J),
     B(Cmd::JoinLines, C | S, Key::J),           // IntelliJ
     B(Cmd::SortLines, 0, Key::F9),
+    B(Cmd::FormatFile, C | A, Key::L),         // IntelliJ "Reformat Code"
     B(Cmd::ToggleCase, C | S, Key::U),          // IntelliJ
     B(Cmd::MdBold, C, Key::B),                  // Markdown files with Markdown editing on
     B(Cmd::MdItalic, C, Key::I),
